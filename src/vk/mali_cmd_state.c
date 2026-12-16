@@ -12,6 +12,7 @@
  */
 
 #include "mali_cmd_state.h"
+#include "options.h"
 
 #include "vk_buffer.h"
 #include "vk_command_pool.h"
@@ -353,6 +354,25 @@ MALI_PER_ARCH(cmd_gfx_fau)(struct mali_cmd_buffer *cmd, const struct mali_shader
       return 0;
 
    const uint32_t total = s->fau.total_count;
+#if PAN_ARCH == 7
+   /* Only a direct draw's complete CPU block is immutable. No GPU copy,
+    * run patch, self pointer or indirect patch is allowed here. */
+   if ((md02_options & MD02_REUSE) && cmd->jm.md02_direct && !cmd->gfx.draw.run &&
+       !s->fau.ubo_push_count && total <= MALI_FAU_WORD_COUNT &&
+       !BITSET_TEST(s->fau.used_sysvals, FAU_PUSH_UNIFORMS_WORD)) {
+      struct md02_fau_entry *last = &cmd->jm.md02_prev[s->stage == MESA_SHADER_FRAGMENT];
+      uint64_t words[MALI_FAU_WORD_COUNT];
+      gfx_fau_fill(s, total, sysvals, push, push_size, &cmd->gfx.desc, 0, words);
+      if ((last->encoded >> 56) == total && !memcmp(last->words, words, total * 8))
+         return last->encoded;
+      struct mali_ptr next = mali_cmd_alloc(cmd, total * 8, 16);
+      if (!next.cpu) return 0;
+      memcpy(next.cpu, words, total * 8);
+      memcpy(last->words, words, total * 8);
+      last->encoded = next.gpu | ((uint64_t)total << 56);
+      return last->encoded;
+   }
+#endif
    struct mali_ptr p = mali_cmd_alloc(cmd, total * 8, 16);
    if (!p.cpu)
       return 0;

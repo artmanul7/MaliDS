@@ -717,6 +717,9 @@ lower_ubo_push(nir_shader *nir, struct mali_shader *s)
  * azahar's PICA vertex uniforms (vs_pica_data, 96 vec4 from byte 80) end
  * at byte 1616. */
 #define V7_UBO_PUSH_MAX_BYTES 4096
+#include "options.h"
+_Static_assert(V7_UBO_PUSH_MAX_BYTES <= 4096, "v7 offset");
+_Static_assert(MALI_MAX_UBO_PUSH_FAUS == 64, "expanded v7 table");
 #define V7_UBO_PUSH_WORDS_PER_BUF (V7_UBO_PUSH_MAX_BYTES / 8)
 
 /* A word range loads read, and how many load instructions read it. */
@@ -819,7 +822,7 @@ lower_ubo_push(nir_shader *nir, struct mali_shader *s)
    nir_shader_intrinsics_pass(nir, v7_ubo_push_intr, nir_metadata_all, &ctx);
 
    /* The most used ranges first, each one whose words still fit. */
-   unsigned budget = MIN2(MALI_MAX_UBO_PUSH_FAUS, V7_UBO_PUSH_FAU_LIMIT - s->fau.total_count);
+   unsigned budget = MIN2(32u, V7_UBO_PUSH_FAU_LIMIT - s->fau.total_count);
    const unsigned nr = util_dynarray_num_elements(&ctx.ranges, struct v7_ubo_push_range);
    if (nr)
       qsort(util_dynarray_begin(&ctx.ranges), nr, sizeof(struct v7_ubo_push_range),
@@ -831,6 +834,20 @@ lower_ubo_push(nir_shader *nir, struct mali_shader *s)
       if (need <= budget) {
          BITSET_SET_RANGE(ctx.used, r->first, r->last);
          budget -= need;
+      }
+   }
+   if (md02_limit(nir->info.stage == MESA_SHADER_VERTEX) > 32 &&
+       V7_UBO_PUSH_FAU_LIMIT - s->fau.total_count > 32) {
+      unsigned extra = V7_UBO_PUSH_FAU_LIMIT - s->fau.total_count - BITSET_COUNT(ctx.used);
+      util_dynarray_foreach(&ctx.ranges, struct v7_ubo_push_range, r) {
+         unsigned need = 0;
+         for (unsigned w = r->first; w <= r->last; w++)
+            need += !BITSET_TEST(ctx.used, w);
+         if (need <= extra) {
+            BITSET_SET_RANGE(ctx.used, r->first, r->last);
+            extra -= need;
+         }
+         if (!extra) break;
       }
    }
    util_dynarray_fini(&ctx.ranges);
@@ -4363,7 +4380,11 @@ v7_desc_counts_valid(const struct mali_shader *s)
           s->desc.dyn_bufs.count - s->v7.dyn_ubo_count <= MALI_MAX_DYNAMIC_STORAGE_BUFFERS &&
           entries == s->v7.map_count &&
           s->v7.count[MALI_V7_DESC_TABLE_IMG] <= MALI_V7_MAX_STAGE_IMG_ENTRIES &&
-          s->fau.ubo_push_count <= MALI_MAX_UBO_PUSH_FAUS;
+          s->fau.total_count <= MALI_FAU_WORD_COUNT &&
+          s->fau.ubo_push_count <= md02_limit(s->stage == MESA_SHADER_VERTEX) &&
+          (!s->fau.ubo_push_count ||
+           (s->fau.ubo_push_start <= s->fau.total_count &&
+            s->fau.ubo_push_count <= s->fau.total_count - s->fau.ubo_push_start));
 }
 #endif
 

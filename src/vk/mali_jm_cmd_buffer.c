@@ -1344,6 +1344,9 @@ MALI_PER_ARCH(BeginCommandBuffer)(VkCommandBuffer commandBuffer,
    cmd->jm.xfer_fresh = false;
    cmd->jm.idx_hint.set = false;
    cmd->jm.idx_last.valid = false;
+   cmd->jm.md02_direct = false;
+   cmd->jm.md02_prev[0].encoded = 0;
+   cmd->jm.md02_prev[1].encoded = 0;
    cmd->jm.depth_cull = 0;
    cmd->jm.depth_cull_below_set = false;
 #endif

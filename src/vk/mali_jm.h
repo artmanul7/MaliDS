@@ -347,6 +347,14 @@ struct mali_v7_range {
  * batch. */
 struct mali_jm_cmd {
    struct mali_jm_draw_tmpl draw;
+#if PAN_ARCH == 7
+   /* Only direct draws may publish immutable, fully CPU-filled blocks. */
+   bool md02_direct;
+   struct md02_fau_entry {
+      uint64_t encoded;
+      uint64_t words[64];
+   } md02_prev[2];
+#endif
 
    struct util_dynarray batches; /* struct mali_jm_batch, closed batches */
    struct util_dynarray frags;   /* struct mali_jm_frag_seg */

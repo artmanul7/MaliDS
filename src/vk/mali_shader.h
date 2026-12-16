@@ -231,7 +231,11 @@ mali_sysval_word(const void *sysvals, size_t size, unsigned w)
  * and on v11 the part of a buffer they may come from (ARMSX2's constant
  * buffers are smaller). v7 has its own byte limit (mali_shader.c
  * V7_UBO_PUSH_MAX_BYTES). */
+#if MALI_SHADER_V7
+#define MALI_MAX_UBO_PUSH_FAUS 64
+#else
 #define MALI_MAX_UBO_PUSH_FAUS 32
+#endif
 #define MALI_UBO_PUSH_MAX_BYTES 1024
 
 /* The uniform-buffer copy in a draw's vertex/tiler stream: scratch
@@ -246,9 +250,20 @@ mali_sysval_word(const void *sysvals, size_t size, unsigned w)
 /* One pushed 64-bit word: bytes [offset, offset + 8) of the dynamic buffer
  * in driver-table copy `dyn` (index into mali_shader_desc_info::dyn_bufs). */
 struct mali_ubo_push_word {
+#if MALI_SHADER_V7
+   /* v7 has sixteen dynamic UBOs and reads aligned offsets 0..4088.
+    * Keep the whole table 128 bytes, including in common code. */
+   uint16_t dyn : 4;
+   uint16_t offset : 12;
+#else
    uint16_t dyn;
    uint16_t offset;
+#endif
 };
+#if MALI_SHADER_V7
+_Static_assert(MALI_MAX_DYNAMIC_UNIFORM_BUFFERS <= 16, "v7 dynamic UBO index");
+_Static_assert(sizeof(struct mali_ubo_push_word)*MALI_MAX_UBO_PUSH_FAUS == 128, "v7 UBO footprint");
+#endif
 
 /* Constant 64-bit words the driver puts in a shader's FAU block (texture
  * handles, mali_shader.c "Constant texture handles"). */

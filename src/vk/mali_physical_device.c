@@ -55,7 +55,7 @@
  * commit here would empty the cache on every driver update. The commit is
  * logged when the physical device is created instead. */
 #define MALI_DRIVER_INFO \
-   "v1.r44p1-malisx2." MALI_VERSION_STRING ".s" MALI_SHADER_CACHE_ID_SHORT
+   "v1.r44p1-MaliDS." MALI_VERSION_STRING ".s" MALI_SHADER_CACHE_ID_SHORT
 
 /*
  * What identity the G57 build (arch 9) reports to ARMSX2: the
@@ -70,22 +70,36 @@
 #define MALI_V9_DRIVER_VERSION MALI_DRIVER_VERSION
 /* The same scheme, ending in the v9 build's own shader cache ID. */
 #define MALI_V9_DRIVER_INFO \
-   "v1.r44p1-malisx2." MALI_VERSION_STRING ".s" MALI_SHADER_CACHE_ID_V9_SHORT
+   "v1.r44p1-MaliDS." MALI_VERSION_STRING ".s" MALI_SHADER_CACHE_ID_V9_SHORT
 /* The G52 build (arch 7): the same scheme, ending in the v7 build's own
  * shader cache ID. */
 #define MALI_V7_DRIVER_VERSION MALI_DRIVER_VERSION
+#include "options.h"
+/* The selected m07 configuration. Override at build time for ablation. */
+#ifndef MD02_MASK
+#define MD02_MASK 7
+#endif
+#define MD02_STR1(x) #x
+#define MD02_STR(x) MD02_STR1(x)
+_Static_assert(MD02_MASK >= 0 && MD02_MASK < 16, "invalid options");
+const unsigned md02_options = MD02_MASK;
+#if MD02_MASK & 4
+#define MD02_CACHE ".md02-vs64-r1"
+#else
+#define MD02_CACHE ".md02-vs32-r1"
+#endif
 #define MALI_V7_DRIVER_INFO \
-   "v1.r44p1-malisx2." MALI_VERSION_STRING ".s" MALI_SHADER_CACHE_ID_V7_SHORT
+   "v1.r44p1-MaliDS." MALI_VERSION_STRING ".s" MALI_SHADER_CACHE_ID_V7_SHORT ".0.0.2.m" MD02_STR(MD02_MASK)
 /* The G610 and G710 (arch 10): the G615's scheme too. Arm's own drivers for
  * these parts report the same driverID and their DDK release in the same
  * fields, so the scheme says nothing an Arm driver could not. */
 #define MALI_V10_DRIVER_VERSION MALI_DRIVER_VERSION
 #define MALI_V10_DRIVER_INFO \
-   "v1.r44p1-malisx2." MALI_VERSION_STRING ".s" MALI_SHADER_CACHE_ID_V10_SHORT
+   "v1.r44p1-MaliDS." MALI_VERSION_STRING ".s" MALI_SHADER_CACHE_ID_V10_SHORT
 /* The G720 build (arch 12): the same scheme, ending in its own shader
  * cache ID. */
 #define MALI_V12_DRIVER_INFO \
-   "v1.r44p1-malisx2." MALI_VERSION_STRING ".s" MALI_SHADER_CACHE_ID_V12_SHORT
+   "v1.r44p1-MaliDS." MALI_VERSION_STRING ".s" MALI_SHADER_CACHE_ID_V12_SHORT
 
 static inline const char *
 driver_info_for_arch(uint32_t arch)
@@ -2444,8 +2458,8 @@ get_properties(const struct mali_physical_device *pdev, const char *name,
    /* VK_EXT_host_image_copy: the image layouts follow this build's rules. */
    memcpy(props->optimalTilingLayoutUUID, props->driverUUID, VK_UUID_SIZE);
    if (p->arch_major == 7)
-      pipeline_cache_uuid(props->pipelineCacheUUID, MALI_SHADER_CACHE_ID_V7,
-                          sizeof(MALI_SHADER_CACHE_ID_V7), p->gpu_id);
+      pipeline_cache_uuid(props->pipelineCacheUUID, MALI_SHADER_CACHE_ID_V7 MD02_CACHE,
+                          sizeof(MALI_SHADER_CACHE_ID_V7 MD02_CACHE), p->gpu_id);
    else if (p->arch_major == 9)
       pipeline_cache_uuid(props->pipelineCacheUUID, MALI_SHADER_CACHE_ID_V9,
                           sizeof(MALI_SHADER_CACHE_ID_V9), p->gpu_id);

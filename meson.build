@@ -66,6 +66,10 @@ if _mesa_head.returncode() == 0 and _mesa_head.stdout().strip() != mesa_commit
           _mesa_head.stdout().strip(), mesa_commit))
 endif
 
+# The v7 pipeline uses the matching Bifrost compiler API.
+if not fs.read('mesa/src/panfrost/compiler/bifrost/bifrost_nir.h').contains('bi_gamma_round_cap')
+  error('Apply the compiler patch first: git -C mesa apply ../mesa-glue/malids-bifrost.patch')
+endif
 subdir('mesa-glue')
 subdir('src')
 if fs.is_dir('tests')

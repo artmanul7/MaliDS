@@ -130,12 +130,18 @@ MALI_PER_ARCH(cmd_render_begin)(struct mali_cmd_buffer *cmd, const struct mali_r
  * up to 2048 pixels; otherwise Mesa's spread for fewer levels
  * (pan_select_tiler_hierarchy_mask). To be checked against the G57's
  * TILER_FEATURES on the device. */
+#include "options.h"
 static uint32_t
 hierarchy_mask(struct mali_device *dev)
 {
    static const uint32_t fewer[4] = {MALI_TILER_HIERARCHY_MASK, 0x80, 0x82, 0xa2};
    const unsigned levels = mali_device_physical(dev)->props.tiler_max_active_levels;
-   return levels < 4 ? fewer[levels] : MALI_TILER_HIERARCHY_MASK;
+   const uint32_t normal = levels < 4 ? fewer[levels] : MALI_TILER_HIERARCHY_MASK;
+#if PAN_ARCH == 7
+   return md02_tiler_mask(levels, normal);
+#else
+   return normal;
+#endif
 }
 
 /*

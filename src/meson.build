@@ -109,7 +109,7 @@ mali_version_h = vcs_tag(
   input : files('vk/mali_version.h.in'),
   output : 'mali_version.h',
   command : ['git', '-C', meson.project_source_root(), 'rev-parse', '--short=12', 'HEAD'],
-  fallback : 'unknown',
+  fallback : '11f03ca291aa+MaliDS',
 )
 
 # pipelineCacheUUID comes from a hash of the sources that can change shader
@@ -363,7 +363,7 @@ malisx2_waist_abort = _waist_variants['true']
 # Android also exports HMI, the HAL module the Android loader opens.
 _icd_sym = files(with_platform_android ? 'vk/mali_icd_android.sym' : 'vk/mali_icd.sym')
 libvulkan_malisx2 = shared_library(
-  'vulkan_malisx2',
+  'vulkan_malids',
   dependencies : [idep_mali_vk],
   link_whole : [malisx2_compiler, malisx2_waist],
   link_args : [
@@ -387,7 +387,7 @@ mali_devenv_icd = configure_file(
   configuration : _icd_conf,
 )
 _icd_conf_installed = configuration_data()
-_icd_conf_installed.set('LIBRARY_PATH', 'libvulkan_malisx2.so')
+_icd_conf_installed.set('LIBRARY_PATH', 'libvulkan_malids.so')
 configure_file(
   input : '../mali_icd.json.in',
   output : 'mali_icd.@0@.json'.format(host_machine.cpu_family()),

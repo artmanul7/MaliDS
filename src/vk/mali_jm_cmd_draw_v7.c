@@ -79,6 +79,7 @@
 
 #include "mali_measure.h"
 #include "mali_rsd_v7.h"
+#include "options.h"
 
 #if PAN_ARCH != 7
 #error "mali_jm_cmd_draw_v7.c is the Bifrost (PAN_ARCH 7) job manager back half"
@@ -1144,12 +1145,34 @@ buffer_written(const struct mali_cmd_buffer *cmd, uint64_t addr, uint64_t size)
  */
 #if defined(__aarch64__)
 static void
+scan_u8(const uint8_t *idx, uint32_t n, bool restart, uint32_t *min_out, uint32_t *max_out)
+{
+   uint8x16_t lo = vdupq_n_u8(255), hi = vdupq_n_u8(0);
+   const uint8x16_t all = lo;
+   uint32_t i = 0;
+   for (; n - i >= 16; i += 16) {
+      const uint8x16_t x = vld1q_u8(idx + i);
+      lo = vminq_u8(lo, x);
+      hi = vmaxq_u8(hi, restart ? vbicq_u8(x, vceqq_u8(x, all)) : x);
+   }
+   uint32_t min = vminvq_u8(lo), max = vmaxvq_u8(hi);
+   for (; i < n; ++i) {
+      const uint32_t v = idx[i];
+      min = MIN2(min, v);
+      if (!restart || v != UINT8_MAX)
+         max = MAX2(max, v);
+   }
+   *min_out = min;
+   *max_out = max;
+}
+
+static void
 scan_u16(const uint16_t *idx, uint32_t n, bool restart, uint32_t *min_out, uint32_t *max_out)
 {
    uint16x8_t vmin = vdupq_n_u16(UINT16_MAX), vmax = vdupq_n_u16(0);
    const uint16x8_t all = vdupq_n_u16(UINT16_MAX);
    uint32_t i = 0;
-   for (; i + 64 <= n; i += 64) {
+   for (; n - i >= 64; i += 64) {
       uint16x8_t v[8];
       for (unsigned k = 0; k < 8; k++)
          v[k] = vld1q_u16(idx + i + 8 * k);
@@ -1157,6 +1180,13 @@ scan_u16(const uint16_t *idx, uint32_t n, bool restart, uint32_t *min_out, uint3
          vmin = vminq_u16(vmin, v[k]);
          /* A restart index counts as 0 for the max. */
          vmax = vmaxq_u16(vmax, restart ? vbicq_u16(v[k], vceqq_u16(v[k], all)) : v[k]);
+      }
+   }
+   if (md02_options & MD02_NEON) {
+      for (; n - i >= 8; i += 8) {
+         const uint16x8_t x = vld1q_u16(idx + i);
+         vmin = vminq_u16(vmin, x);
+         vmax = vmaxq_u16(vmax, restart ? vbicq_u16(x, vceqq_u16(x, all)) : x);
       }
    }
    uint32_t min = vminvq_u16(vmin), max = vmaxvq_u16(vmax);
@@ -1176,13 +1206,20 @@ scan_u32(const uint32_t *idx, uint32_t n, bool restart, uint32_t *min_out, uint3
    uint32x4_t vmin = vdupq_n_u32(UINT32_MAX), vmax = vdupq_n_u32(0);
    const uint32x4_t all = vdupq_n_u32(UINT32_MAX);
    uint32_t i = 0;
-   for (; i + 32 <= n; i += 32) {
+   for (; n - i >= 32; i += 32) {
       uint32x4_t v[8];
       for (unsigned k = 0; k < 8; k++)
          v[k] = vld1q_u32(idx + i + 4 * k);
       for (unsigned k = 0; k < 8; k++) {
          vmin = vminq_u32(vmin, v[k]);
          vmax = vmaxq_u32(vmax, restart ? vbicq_u32(v[k], vceqq_u32(v[k], all)) : v[k]);
+      }
+   }
+   if (md02_options & MD02_NEON) {
+      for (; n - i >= 4; i += 4) {
+         const uint32x4_t x = vld1q_u32(idx + i);
+         vmin = vminq_u32(vmin, x);
+         vmax = vmaxq_u32(vmax, restart ? vbicq_u32(x, vceqq_u32(x, all)) : x);
       }
    }
    uint32_t min = vminvq_u32(vmin), max = vmaxvq_u32(vmax);
@@ -1256,7 +1293,15 @@ index_range(struct mali_cmd_buffer *cmd, const struct mali_draw_info *di, bool r
       }                                                                        \
    } while (0)
    switch (size) {
-   case 1: SCAN(uint8_t, 0xff); break;
+   case 1:
+#if defined(__aarch64__)
+      if (md02_options & MD02_NEON) {
+         scan_u8(base, count, restart, &min, &max);
+         break;
+      }
+#endif
+      SCAN(uint8_t, 0xff);
+      break;
 #if defined(__aarch64__)
    /* Index buffer offsets are a multiple of the index size. */
    case 2: scan_u16((const uint16_t *)base, count, restart, &min, &max); break;
@@ -1467,7 +1512,10 @@ draw(struct mali_cmd_buffer *cmd, const struct mali_draw_info *di)
    const uint64_t t_prep = unlikely(mali_cpuprof_on) ? os_time_get_nano() : 0;
    /* The draw state, then the vertex attributes and the varying buffers,
     * which are per draw. */
-   const bool prepared = prepare_draw(cmd, di, &dd) && emit_attributes(cmd, p, di, &dd, NULL) &&
+   cmd->jm.md02_direct = true;
+   const bool available = prepare_draw(cmd, di, &dd);
+   cmd->jm.md02_direct = false;
+   const bool prepared = available && emit_attributes(cmd, p, di, &dd, NULL) &&
                          emit_varying_bufs(cmd, t, di, &dd, NULL);
    if (unlikely(t_prep))
       mali_cpuprof_part(MALI_CPUPROF_DRAWPREP, t_prep);
